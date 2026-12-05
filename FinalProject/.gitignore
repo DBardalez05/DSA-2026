@@ -1,0 +1,15 @@
+# Raw vibration recordings
+data/raw/*.mat
+
+# Converted vibration recordings
+data/processed/*.csv
+
+# Keep the RMS results used for plotting
+!data/processed/window_rms.csv
+
+# Compiled executables
+*.exe
+*.o
+
+# Python cache
+__pycache__/
