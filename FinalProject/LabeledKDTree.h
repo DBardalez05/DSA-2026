@@ -4,43 +4,40 @@
 #include <memory>
 #include <algorithm>
 
+// Each node stores the features, label, and splitting axis
 struct KDNode {
     LabeledPoint point;
     size_t axis;
-
     std::unique_ptr<KDNode> left;
     std::unique_ptr<KDNode> right;
 };
 
+// Build the KD tree using the labeled training points
 inline std::unique_ptr<KDNode> buildKDTree(std::vector<LabeledPoint> points, size_t depth = 0) {
     if (points.empty()) {
         return nullptr;
     }
 
+    // Alternate between features depending on the depth
     size_t dimensions = points[0].features.size();
-
     size_t axis = depth % dimensions;
 
+    // Sort the points based on the current feature
     std::sort(points.begin(), points.end(),
         [axis](const LabeledPoint& a, const LabeledPoint& b) {
             return a.features[axis] < b.features[axis];
         }
     );
 
+    // Use the middle point as the current node
     size_t middle = points.size() / 2;
-
     auto node = std::make_unique<KDNode>();
-
     node->point = points[middle];
     node->axis = axis;
 
-    std::vector<LabeledPoint> leftPoints(
-        points.begin(), points.begin() + middle
-    );
-
-    std::vector<LabeledPoint> rightPoints(
-        points.begin() + middle + 1, points.end()
-    );
+    // Split the remaining points into the left and right sides
+    std::vector<LabeledPoint> leftPoints(points.begin(), points.begin() + middle);
+    std::vector<LabeledPoint> rightPoints(points.begin() + middle + 1, points.end());
 
     node->left = buildKDTree(leftPoints, depth + 1);
     node->right = buildKDTree(rightPoints, depth + 1);
@@ -48,23 +45,25 @@ inline std::unique_ptr<KDNode> buildKDTree(std::vector<LabeledPoint> points, siz
     return node;
 }
 
-inline void nearestNeighborRecursive(const KDNode* node, const std::vector<double>& query, int& bestLabel, double& bestDistance) {
+// Recursively search the tree for the closest training point
+inline void nearestNeighborRecursive(const KDNode* node, const std::vector<double>& query,
+                                     int& bestLabel, double& bestDistance) {
     if (node == nullptr) {
         return;
     }
 
+    // Update the best distance and label if we find a closer point
     double distance = squaredDistance(node->point.features, query);
-
     if (distance < bestDistance) {
         bestDistance = distance;
         bestLabel = node->point.label;
     }
 
     size_t axis = node->axis;
-
     const KDNode* nearChild;
     const KDNode* farChild;
 
+    // Determine which side of the splitting plane the query is on
     if (query[axis] < node->point.features[axis]) {
         nearChild = node->left.get();
         farChild = node->right.get();
@@ -74,21 +73,20 @@ inline void nearestNeighborRecursive(const KDNode* node, const std::vector<doubl
         farChild = node->left.get();
     }
 
-    nearestNeighborRecursive(
-        nearChild, query, bestLabel, bestDistance
-    );
+    // Search the closer side first
+    nearestNeighborRecursive(nearChild, query, bestLabel, bestDistance);
 
     double gap = query[axis] - node->point.features[axis];
 
+    // Square the gap since we are using squared distances
+    // Check the other side if it could contain a closer point
     if (gap * gap < bestDistance) {
-        nearestNeighborRecursive(
-            farChild, query, bestLabel, bestDistance
-        );
+        nearestNeighborRecursive(farChild, query, bestLabel, bestDistance);
     }
 }
 
-inline int kdTreeClassify(const KDNode* root, const std::vector<double>& query
-) {
+// Return the label of the closest point in the KD tree
+inline int kdTreeClassify(const KDNode* root, const std::vector<double>& query) {
     if (root == nullptr) {
         throw std::invalid_argument("Tree is empty");
     }
@@ -100,9 +98,7 @@ inline int kdTreeClassify(const KDNode* root, const std::vector<double>& query
     double bestDistance = std::numeric_limits<double>::infinity();
     int bestLabel = -1;
 
-    nearestNeighborRecursive(
-        root, query, bestLabel, bestDistance
-    );
+    nearestNeighborRecursive(root, query, bestLabel, bestDistance);
 
     return bestLabel;
 }
