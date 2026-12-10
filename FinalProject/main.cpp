@@ -85,50 +85,82 @@ BenchmarkResult benchmark(const std::vector<LabeledPoint>& testingData,
     return {correct, elapsed / trials};
 }
 
+// Store the information needed for each recording
+struct Recording {
+    std::string filename;
+    int label;
+    int load;
+};
+
 int main() {
     const size_t windowSize = 4096;
     const double sampleRate = 48000;
     const int trials = 1000;
 
-    // Load the 0 HP training and 1 HP testing recordings.
-    auto normal = loadCSV("data/processed/normal.csv");
-    auto faulty = loadCSV("data/processed/faulty.csv");
-    auto normal1HP = loadCSV("data/processed/normal_1hp.csv");
-    auto faulty1HP = loadCSV("data/processed/faulty_1hp.csv");
+    // Store each recording with its label and motor load
+    std::vector<Recording> recordings = {
+        {"normal", 0, 0},
+        {"normal_1hp", 0, 1},
+        {"normal_2hp", 0, 2},
+        {"normal_3hp", 0, 3},
 
-    // Compare RMS values and export the original Check-in 1 graph data.
-    std::cout << "===== 0 HP Comparison =====\n";
-    printRMSComparison(normal, faulty, windowSize);
-    std::cout << "\n===== 1 HP Comparison =====\n";
-    printRMSComparison(normal1HP, faulty1HP, windowSize);
+        {"faulty", 1, 0},
+        {"faulty_1hp", 1, 1},
+        {"faulty_2hp", 1, 2},
+        {"faulty_3hp", 1, 3},
 
-    auto normalWindows = calculateWindowRMS(normal, windowSize);
-    auto faultyWindows = calculateWindowRMS(faulty, windowSize);
-    size_t count = std::min({size_t(10), normalWindows.size(), faultyWindows.size()});
-    std::cout << "\n0 HP Window RMS Comparison:\n";
-    for (size_t i = 0; i < count; i++) {
-        std::cout << "Window " << i + 1 << " | Normal: " << normalWindows[i]
-                  << " | Faulty: " << faultyWindows[i] << "\n";
+        {"outer_0hp", 2, 0},
+        {"outer_1hp", 2, 1},
+        {"outer_2hp", 2, 2},
+        {"outer_3hp", 2, 3},
+
+        {"ball_0hp", 3, 0},
+        {"ball_1hp", 3, 1},
+        {"ball_2hp", 3, 2},
+        {"ball_3hp", 3, 3}
+    };
+
+    std::vector<LabeledPoint> trainingData, testingData;
+    std::vector<std::vector<double>> trainingFeatures;
+
+    // Go through each recording and extract its features
+    for (const auto& recording : recordings) {
+
+        // Save the 3 HP recordings for our final evaluation
+        if (recording.load == 3) {
+            continue;
+        }
+
+        auto samples = loadCSV("data/processed/" + recording.filename + ".csv");
+        auto features = extractWindowFeatures(samples, windowSize, sampleRate);
+
+        std::cout << recording.filename << ": "
+                  << features.size() << " windows\n";
+
+        // Train on 0 and 2 HP and validate using 1 HP
+        for (const auto& point : features) {
+            if (recording.load == 0 || recording.load == 2) {
+                trainingData.push_back({point, recording.label});
+                trainingFeatures.push_back(point);
+            }
+            else {
+                testingData.push_back({point, recording.label});
+            }
+        }
     }
-    saveWindowRMS(normalWindows, faultyWindows);
 
-    // Extract RMS, peak frequency and frequency-band energy from each window.
-    auto normalTrain = extractWindowFeatures(normal, windowSize, sampleRate);
-    auto faultyTrain = extractWindowFeatures(faulty, windowSize, sampleRate);
-    auto normalTest = extractWindowFeatures(normal1HP, windowSize, sampleRate);
-    auto faultyTest = extractWindowFeatures(faulty1HP, windowSize, sampleRate);
-
-    // Calculate normalization ranges using only the training data.
-    auto trainingFeatures = normalTrain;
-    trainingFeatures.insert(trainingFeatures.end(), faultyTrain.begin(), faultyTrain.end());
+    // Calculate the ranges using only the training data
     FeatureRanges ranges = calculateFeatureRanges(trainingFeatures);
 
-    // Normalize and label both datasets: 0 = healthy, 1 = faulty.
-    std::vector<LabeledPoint> trainingData, testingData;
-    addLabeledPoints(trainingData, normalTrain, ranges, 0);
-    addLabeledPoints(trainingData, faultyTrain, ranges, 1);
-    addLabeledPoints(testingData, normalTest, ranges, 0);
-    addLabeledPoints(testingData, faultyTest, ranges, 1);
+    // Normalize both datasets using the same ranges
+    for (auto& point : trainingData) {
+        point.features = normalizeFeatures(point.features, ranges);
+    }
+
+    for (auto& point : testingData) {
+        point.features = normalizeFeatures(point.features, ranges);
+    }
+
     if (testingData.empty()) {
         throw std::runtime_error("Testing data is empty");
     }
@@ -151,18 +183,20 @@ int main() {
     double bruteAccuracy = 100.0 * brute.correct / testingData.size();
     double kdAccuracy = 100.0 * kd.correct / testingData.size();
 
-    // Generate the confusion matrix and check that both classifiers agree.
-    int truePositive = 0, trueNegative = 0, falsePositive = 0, falseNegative = 0;
+    // Generate the confusion matrix and compare both classifiers
+    std::vector<std::vector<int>> confusion(4, std::vector<int>(4, 0));
     size_t disagreements = 0;
+
     for (const auto& point : testingData) {
         int prediction = bruteClassify(point.features);
         int kdPrediction = kdClassify(point.features);
 
-        if (prediction != kdPrediction) disagreements++;
-        if (point.label == 1 && prediction == 1) truePositive++;
-        else if (point.label == 0 && prediction == 0) trueNegative++;
-        else if (point.label == 0 && prediction == 1) falsePositive++;
-        else if (point.label == 1 && prediction == 0) falseNegative++;
+        // Row represents the actual label and column the predicted label
+        confusion[point.label][prediction]++;
+
+        if (prediction != kdPrediction) {
+            disagreements++;
+        }
     }
 
     // Repeat both searches to get more consistent runtime measurements.
@@ -186,11 +220,16 @@ int main() {
         std::cout << "\nSearch speedup: " << brute.averageTime / kd.averageTime << "x\n";
     }
 
-    std::cout << "\n===== Confusion Matrix =====\n"
-              << "True Positives: " << truePositive << "\n"
-              << "True Negatives: " << trueNegative << "\n"
-              << "False Positives: " << falsePositive << "\n"
-              << "False Negatives: " << falseNegative << "\n";
+    std::cout << "\n===== Confusion Matrix =====\n";
+    std::cout << "Actual/Predicted\t0\t1\t2\t3\n";
+
+    for (size_t i = 0; i < confusion.size(); i++) {
+        std::cout << i << "\t\t";
+        for (int count : confusion[i]) {
+            std::cout << count << "\t";
+        }
+        std::cout << "\n";
+    }
 
     std::cout << "\n===== Classifier Verification =====\n"
               << "Prediction disagreements: " << disagreements << "\n"
