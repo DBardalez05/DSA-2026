@@ -102,3 +102,64 @@ inline int kdTreeClassify(const KDNode* root, const std::vector<double>& query) 
 
     return bestLabel;
 }
+
+// Recursively search the KD tree for the K closest points
+inline void knnRecursive(const KDNode* node, const std::vector<double>& query,
+                         NeighborHeap& neighbors, size_t k) {
+    if (node == nullptr) {
+        return;
+    }
+
+    // Calculate the distance and check if the point belongs in our heap
+    double distance = squaredDistance(node->point.features, query);
+    addNeighbor(neighbors, distance, node->point.label, k);
+
+    size_t axis = node->axis;
+    const KDNode* nearChild;
+    const KDNode* farChild;
+
+    // Determine which side of the tree we should search first
+    if (query[axis] < node->point.features[axis]) {
+        nearChild = node->left.get();
+        farChild = node->right.get();
+    }
+    else {
+        nearChild = node->right.get();
+        farChild = node->left.get();
+    }
+
+    knnRecursive(nearChild, query, neighbors, k);
+
+    double gap = query[axis] - node->point.features[axis];
+
+    // Check the other side if the heap isn't full or we could find a better neighbor
+    if (neighbors.size() < k || gap * gap <= neighbors.top().first) {
+        knnRecursive(farChild, query, neighbors, k);
+    }
+}
+
+// Find the K closest points and return the label with the most votes
+inline int kdTreeKNN(const KDNode* root, const std::vector<double>& query, size_t k) {
+    if (root == nullptr) {
+        throw std::invalid_argument("Tree is empty");
+    }
+
+    if (query.size() != root->point.features.size()) {
+        throw std::invalid_argument("Dimensions do not match");
+    }
+
+    if (k == 0) {
+        throw std::invalid_argument("Invalid K value");
+    }
+
+    NeighborHeap neighbors;
+
+    // Search through the tree and fill the heap
+    knnRecursive(root, query, neighbors, k);
+
+    if (neighbors.size() < k) {
+        throw std::invalid_argument("K exceeds the number of training points");
+    }
+
+    return majorityLabel(neighbors);
+}

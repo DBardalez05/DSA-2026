@@ -96,6 +96,7 @@ int main() {
     const size_t windowSize = 4096;
     const double sampleRate = 48000;
     const int trials = 1000;
+    const size_t k = 3;
 
     // Store each recording with its label and motor load
     std::vector<Recording> recordings = {
@@ -170,12 +171,13 @@ int main() {
     auto root = buildKDTree(trainingData);
     double buildTime = std::chrono::duration<double, std::milli>(Clock::now() - buildStart).count();
 
-    // Set up both classifiers and measure their initial accuracy and runtime.
-    auto bruteClassify = [&trainingData](const std::vector<double>& features) {
-        return bruteForceClassify(trainingData, features);
+    // Set up both classifiers using the same K value
+    auto bruteClassify = [&trainingData, k](const std::vector<double>& features) {
+        return bruteForceKNN(trainingData, features, k);
     };
-    auto kdClassify = [&root](const std::vector<double>& features) {
-        return kdTreeClassify(root.get(), features);
+
+    auto kdClassify = [&root, k](const std::vector<double>& features) {
+        return kdTreeKNN(root.get(), features, k);
     };
 
     auto brute = benchmark(testingData, bruteClassify, 1);
@@ -207,6 +209,7 @@ int main() {
     std::cout << "\n===== Classification Results =====\n"
               << "Training points: " << trainingData.size() << "\n"
               << "Testing points: " << testingData.size() << "\n"
+              << "K value: " << k << "\n"
               << "\nBrute Force:\n"
               << "Correct predictions: " << brute.correct << "\n"
               << "Accuracy: " << bruteAccuracy << "%\n"
