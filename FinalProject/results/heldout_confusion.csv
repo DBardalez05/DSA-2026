@@ -1,0 +1,5 @@
+actual/predicted,Healthy,Inner race,Outer race,Ball fault
+Healthy,118,0,0,0
+Inner race,0,118,0,0
+Outer race,0,0,119,0
+Ball fault,2,0,0,117

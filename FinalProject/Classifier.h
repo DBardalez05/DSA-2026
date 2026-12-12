@@ -1,5 +1,4 @@
 #pragma once
-
 #include <vector>
 #include <limits>
 #include <stdexcept>
@@ -33,7 +32,7 @@ inline double squaredDistance(const std::vector<double>& a, const std::vector<do
     return distance;
 }
 
-// Go through every training point to find the closest one
+// We go through every training point to find the closest one
 inline int bruteForceClassify(const std::vector<LabeledPoint>& trainingData, const std::vector<double>& query) {
     if (trainingData.empty()) {
         throw std::invalid_argument("Training data is empty");
@@ -92,13 +91,11 @@ inline int majorityLabel(NeighborHeap& neighbors) {
             bestVotes = entry.second;
         }
     }
-
     return bestLabel;
 }
 
 // Find the K closest training points using brute force
-inline int bruteForceKNN(const std::vector<LabeledPoint>& trainingData,
-                         const std::vector<double>& query, size_t k) {
+inline int bruteForceKNN(const std::vector<LabeledPoint>& trainingData, const std::vector<double>& query, size_t k) {
     if (trainingData.empty()) {
         throw std::invalid_argument("Training data is empty");
     }
@@ -108,8 +105,7 @@ inline int bruteForceKNN(const std::vector<LabeledPoint>& trainingData,
     }
 
     NeighborHeap neighbors;
-
-    // Calculate the distance to every training point
+    // Here we calculate the distance to every training point
     for (const auto& point : trainingData) {
         double distance = squaredDistance(point.features, query);
         addNeighbor(neighbors, distance, point.label, k);

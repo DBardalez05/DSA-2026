@@ -58,7 +58,6 @@ inline void nearestNeighborRecursive(const KDNode* node, const std::vector<doubl
         bestDistance = distance;
         bestLabel = node->point.label;
     }
-
     size_t axis = node->axis;
     const KDNode* nearChild;
     const KDNode* farChild;
@@ -72,14 +71,11 @@ inline void nearestNeighborRecursive(const KDNode* node, const std::vector<doubl
         nearChild = node->right.get();
         farChild = node->left.get();
     }
-
     // Search the closer side first
     nearestNeighborRecursive(nearChild, query, bestLabel, bestDistance);
-
     double gap = query[axis] - node->point.features[axis];
 
-    // Square the gap since we are using squared distances
-    // Check the other side if it could contain a closer point
+    // Square the gap since we are using squared distances and check the other side if it could contain a closer point
     if (gap * gap < bestDistance) {
         nearestNeighborRecursive(farChild, query, bestLabel, bestDistance);
     }
@@ -97,19 +93,20 @@ inline int kdTreeClassify(const KDNode* root, const std::vector<double>& query) 
 
     double bestDistance = std::numeric_limits<double>::infinity();
     int bestLabel = -1;
-
     nearestNeighborRecursive(root, query, bestLabel, bestDistance);
-
     return bestLabel;
 }
 
 // Recursively search the KD tree for the K closest points
 inline void knnRecursive(const KDNode* node, const std::vector<double>& query,
-                         NeighborHeap& neighbors, size_t k) {
+                         NeighborHeap& neighbors, size_t k, size_t* visited = nullptr) {
     if (node == nullptr) {
         return;
     }
-
+    // Count each node examined during the search
+    if (visited != nullptr) {
+        (*visited)++;
+    }
     // Calculate the distance and check if the point belongs in our heap
     double distance = squaredDistance(node->point.features, query);
     addNeighbor(neighbors, distance, node->point.label, k);
@@ -117,7 +114,6 @@ inline void knnRecursive(const KDNode* node, const std::vector<double>& query,
     size_t axis = node->axis;
     const KDNode* nearChild;
     const KDNode* farChild;
-
     // Determine which side of the tree we should search first
     if (query[axis] < node->point.features[axis]) {
         nearChild = node->left.get();
@@ -128,18 +124,18 @@ inline void knnRecursive(const KDNode* node, const std::vector<double>& query,
         farChild = node->left.get();
     }
 
-    knnRecursive(nearChild, query, neighbors, k);
+    knnRecursive(nearChild, query, neighbors, k, visited);
 
     double gap = query[axis] - node->point.features[axis];
 
-    // Check the other side if the heap isn't full or we could find a better neighbor
+    // Check the other side if the heap isnt full or we could find a better neighbor
     if (neighbors.size() < k || gap * gap <= neighbors.top().first) {
-        knnRecursive(farChild, query, neighbors, k);
+        knnRecursive(farChild, query, neighbors, k, visited);
     }
 }
 
 // Find the K closest points and return the label with the most votes
-inline int kdTreeKNN(const KDNode* root, const std::vector<double>& query, size_t k) {
+inline int kdTreeKNN(const KDNode* root, const std::vector<double>& query, size_t k, size_t* visited = nullptr) {
     if (root == nullptr) {
         throw std::invalid_argument("Tree is empty");
     }
@@ -155,7 +151,7 @@ inline int kdTreeKNN(const KDNode* root, const std::vector<double>& query, size_
     NeighborHeap neighbors;
 
     // Search through the tree and fill the heap
-    knnRecursive(root, query, neighbors, k);
+    knnRecursive(root, query, neighbors, k, visited);
 
     if (neighbors.size() < k) {
         throw std::invalid_argument("K exceeds the number of training points");

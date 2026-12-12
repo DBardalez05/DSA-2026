@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <complex>
 #include <cmath>
 #include <stdexcept>
 #include "../Assignment06/Fourier.h"
@@ -37,9 +38,7 @@ inline std::vector<double> calculateWindowRMS(const std::vector<double>& samples
 }
 
 // Find the frequency with the largest magnitude
-inline double calculatePeakFrequency(const std::vector<double>& window, double sampleRate) {
-    auto spectrum = fft(window);
-
+inline double calculatePeakFrequency(const std::vector<std::complex<double>>& spectrum, double sampleRate) {
     if (spectrum.size() < 2) {
         throw std::invalid_argument("Invalid FFT window");
     }
@@ -47,8 +46,7 @@ inline double calculatePeakFrequency(const std::vector<double>& window, double s
     double peakMagnitude = 0.0;
     size_t peakBin = 0;
 
-    // Only look at half the FFT since the other half is mirrored
-    // Start at 1 to ignore the DC component
+    // Only look at half the FFT and ignore the DC component
     for (size_t i = 1; i <= spectrum.size() / 2; i++) {
         double magnitude = std::abs(spectrum[i]);
 
@@ -59,14 +57,11 @@ inline double calculatePeakFrequency(const std::vector<double>& window, double s
     }
 
     // Convert the bin index into an actual frequency
-    return peakBin * sampleRate / window.size();
+    return peakBin * sampleRate / spectrum.size();
 }
 
 // Calculate the energy within a given frequency range
-inline double calculateBandEnergy(const std::vector<double>& window, double sampleRate,
-                                  double lowFrequency, double highFrequency) {
-    auto spectrum = fft(window);
-
+inline double calculateBandEnergy(const std::vector<std::complex<double>>& spectrum, double sampleRate, double lowFrequency, double highFrequency) {
     if (spectrum.size() < 2) {
         throw std::invalid_argument("Invalid FFT window");
     }
@@ -74,33 +69,45 @@ inline double calculateBandEnergy(const std::vector<double>& window, double samp
     double energy = 0.0;
 
     for (size_t i = 1; i <= spectrum.size() / 2; i++) {
-        double frequency = i * sampleRate / window.size();
+        double frequency = i * sampleRate / spectrum.size();
 
-        // Only add the squared magnitude if the frequency is within our range
+        // Only add the squared magnitude if it is within our range
         if (frequency >= lowFrequency && frequency < highFrequency) {
             energy += std::norm(spectrum[i]);
         }
     }
-
     return energy;
 }
 
-// Represent each window using four features instead of all 4096 samples
-inline std::vector<double> extractFeatures(const std::vector<double>& window, double sampleRate) {
+// Represent each window using RMS, peak frequency and frequency bands
+inline std::vector<double> extractFeatures(const std::vector<double>& window, double sampleRate, size_t bandCount = 2) {
     double rms = calculateRMS(window);
-    double peakFrequency = calculatePeakFrequency(window, sampleRate);
 
-    // Split the usable frequency range into two bands
-    double lowEnergy = calculateBandEnergy(window, sampleRate, 0, sampleRate / 4);
-    double highEnergy = calculateBandEnergy(window, sampleRate, sampleRate / 4, sampleRate / 2);
+    // Calculate the FFT once and reuse it
+    auto spectrum = fft(window);
+    double peakFrequency = calculatePeakFrequency(spectrum, sampleRate);
+    std::vector<double> features = {rms, peakFrequency};
 
-    return {rms, peakFrequency, lowEnergy, highEnergy};
+    // If there are no frequency bands, only return RMS and peak frequency
+    if (bandCount == 0) {
+        return features;
+    }
+
+    // Divide the usable frequency range into equal bands
+    double bandWidth = (sampleRate / 2) / bandCount;
+
+    for (size_t i = 0; i < bandCount; i++) {
+        double lowFrequency = i * bandWidth;
+        double highFrequency = (i + 1) * bandWidth;
+
+        features.push_back(calculateBandEnergy(spectrum, sampleRate, lowFrequency, highFrequency));
+    }
+
+    return features;
 }
 
-// Extract and store the four features for every complete window
-inline std::vector<std::vector<double>> extractWindowFeatures(
-    const std::vector<double>& samples, size_t windowSize, double sampleRate) {
-
+// Extract the features for every complete window
+inline std::vector<std::vector<double>> extractWindowFeatures(const std::vector<double>& samples, size_t windowSize, double sampleRate, size_t bandCount = 2) {
     if (windowSize == 0) {
         throw std::invalid_argument("Window size cannot be zero");
     }
@@ -109,7 +116,8 @@ inline std::vector<std::vector<double>> extractWindowFeatures(
 
     for (size_t start = 0; start + windowSize <= samples.size(); start += windowSize) {
         std::vector<double> window(samples.begin() + start, samples.begin() + start + windowSize);
-        features.push_back(extractFeatures(window, sampleRate));
+
+        features.push_back(extractFeatures(window, sampleRate, bandCount));
     }
 
     return features;
