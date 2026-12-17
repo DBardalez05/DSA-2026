@@ -182,6 +182,71 @@ def export_results():
              [["brute_force", HELDOUT_TIMES[0], "", correct, total, HELDOUT_TRIALS],
               ["kd_tree", HELDOUT_TIMES[1], TREE_BUILD_MS, correct, total, HELDOUT_TRIALS]])
 
+# Plot classification accuracy under different noise levels
+def plot_noise_experiment():
+    noise_levels = ["Clean", "30 dB", "20 dB", "10 dB", "0 dB"]
+
+    accuracy = [100, 100, 100, 100, 99.7881]
+
+    brute_runtime = [
+        1.73572, 1.56158, 1.61207, 1.51132, 1.44792
+    ]
+
+    kd_runtime = [
+        0.297256, 0.271824, 0.29643, 0.245911, 0.303416
+    ]
+
+    # Classification accuracy
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+
+    ax.plot(noise_levels, accuracy, 'o-',
+            label='Both classifiers', linewidth=2)
+
+    ax.set_xlabel("Signal-to-noise ratio")
+    ax.set_ylabel("Classification accuracy (%)")
+    ax.set_title("Classification Accuracy vs. Noise")
+    ax.set_ylim(99, 100.1)
+    ax.grid(alpha=0.3)
+    ax.legend()
+
+    fig.tight_layout()
+    fig.savefig(OUT / "noise_accuracy.png", dpi=300)
+    plt.close(fig)
+
+    # Runtime comparison
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+
+    ax.plot(noise_levels, brute_runtime, 'o-',
+            label='Brute force', linewidth=2)
+
+    ax.plot(noise_levels, kd_runtime, 's-',
+            label='KD tree', linewidth=2)
+
+    ax.set_xlabel("Signal-to-noise ratio")
+    ax.set_ylabel("Search time (ms)")
+    ax.set_title("Search Runtime vs. Noise")
+    ax.set_ylim(bottom=0)
+    ax.grid(alpha=0.3)
+    ax.legend()
+
+    fig.tight_layout()
+    fig.savefig(OUT / "noise_runtime.png", dpi=300)
+    plt.close(fig)
+
+    # Export noise experiment results
+    with (OUT / "noise_results.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+
+        writer.writerow([
+            "noise_level", "accuracy_percent",
+            "brute_force_ms", "kd_tree_ms", "speedup"
+        ])
+
+        for level, acc, brute, kd in zip(
+            noise_levels, accuracy, brute_runtime, kd_runtime
+        ):
+            writer.writerow([level, acc, brute, kd, brute / kd])
+
 
 # -------------------- Main program --------------------
 def main():
@@ -189,9 +254,10 @@ def main():
     plot_experiments()
     plot_confusion_matrix()
     plot_heldout_runtime()
+    plot_noise_experiment()
     export_results()
-    print(f"Saved graphs and CSV files to {OUT}")
 
+    print(f"Saved graphs and CSV files to {OUT}")
 
 if __name__ == "__main__":
     main()

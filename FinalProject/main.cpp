@@ -44,6 +44,9 @@ int main() {
     runSizeExperiment(data, k, experimentTrials);
     runDimensionExperiment(recordings, windowSize, sampleRate, k, experimentTrials);
 
+    // Investigate the effect of noise on classification performance
+    runNoiseExperiment(recordings, windowSize, sampleRate, k, experimentTrials);
+
     // Evaluate our final classifier using the unseen 3 HP recordings
     std::cout << "\n===== Final 3 HP Evaluation =====\n";
 

@@ -5,6 +5,7 @@
 #include <memory>
 #include <random>
 #include <vector>
+#include <cmath>
 #include "Dataset.h"
 #include "LabeledKDTree.h"
 
@@ -235,4 +236,60 @@ inline void runDimensionExperiment(const std::vector<Recording>& recordings, siz
         compareSearch(data.trainingData, data.testingData, root.get(), k, trials, buildTime, true);
     }
 
+}
+
+// Add Gaussian noise based on the desired signal-to-noise ratio
+inline void addGaussianNoise(std::vector<double>& samples, double snr, std::mt19937& generator) {
+    double signalRMS = calculateRMS(samples);
+
+    // Calculate the standard deviation of the added noise
+    double noiseRMS = signalRMS * std::pow(10.0, -snr / 20.0);
+
+    std::normal_distribution<double> noise(0.0, noiseRMS);
+    for (auto& sample : samples) {
+        sample += noise(generator);
+    }
+}
+
+// Compare classification performance under different noise levels
+inline void runNoiseExperiment(const std::vector<Recording>& recordings, size_t windowSize, double sampleRate, size_t k, int trials) {
+    // Use our final two dimensional classifier configuration
+    const size_t bandCount = 0;
+
+    auto data = loadDataset(recordings, windowSize, sampleRate, bandCount);
+    auto root = buildKDTree(data.trainingData);
+    std::cout << "\n===== Noise Robustness Experiment =====\n";
+
+    // Benchmark the original signal without added noise
+    std::cout << "\nNo added noise\n";
+    compareSearch(data.trainingData, data.testingData, root.get(), k, trials, -1, true);
+
+    // Test progressively stronger noise
+    for (double snr : {30.0, 20.0, 10.0, 0.0}) {
+
+        std::vector<LabeledPoint> noisyTestingData;
+        std::mt19937 generator(42);
+
+        for (const auto& recording : recordings) {
+
+            // Only add noise to the validation recordings
+            if (recording.load != 1) {
+                continue;
+            }
+            auto samples = loadCSV("data/processed/" + recording.filename + ".csv");
+
+            addGaussianNoise(samples, snr, generator);
+            auto features = extractWindowFeatures(samples, windowSize, sampleRate, bandCount);
+
+            // Normalize using the original clean training ranges
+            for (const auto& point : features) {
+                noisyTestingData.push_back({normalizeFeatures(point, data.ranges),recording.label});
+            }
+        }
+
+        std::cout << "\nSNR: " << snr << " dB\n";
+
+        compareSearch(data.trainingData, noisyTestingData,
+                      root.get(), k, trials, -1, true);
+    }
 }
